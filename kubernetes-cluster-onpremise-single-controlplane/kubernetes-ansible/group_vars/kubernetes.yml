@@ -1,0 +1,85 @@
+---
+# Kubernetes version configuration
+kubernetes_version: "1.38.0"
+kubernetes_minor_version: "1.38"
+
+# Kubernetes package version in the Debian repository
+kubernetes_package_version: "1.38.0-1.1"
+
+# Kubernetes APT repository
+kubernetes_apt_repository: >-
+  https://pkgs.k8s.io/core:/stable:/v1.38/deb/
+
+kubernetes_apt_key_url: >-
+  https://pkgs.k8s.io/core:/stable:/v1.38/deb/Release.key
+
+kubernetes_apt_keyring: >-
+  /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+kubernetes_apt_repo_file: >-
+  /etc/apt/sources.list.d/kubernetes.list
+
+# Container runtime
+containerd_package: containerd
+containerd_config_file: /etc/containerd/config.toml
+
+# Kernel modules
+kubernetes_kernel_modules:
+  - overlay
+  - br_netfilter
+
+# Kernel networking configuration
+kubernetes_sysctl:
+  net.bridge.bridge-nf-call-iptables: "1"
+  net.bridge.bridge-nf-call-ip6tables: "1"
+  net.ipv4.ip_forward: "1"
+
+# Kubernetes cluster configuration
+kubernetes_pod_network_cidr: "192.168.0.0/16"
+
+# Kubernetes administrator configuration
+kubernetes_admin_user: ubuntu
+kubernetes_admin_group: ubuntu
+kubernetes_admin_home: /home/ubuntu
+
+# Calico configuration
+calico_version: "v3.33.1"
+
+calico_operator_url: >-
+  https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/tigera-operator.yaml
+
+calico_custom_resources_url: >-
+  https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/custom-resources.yaml
+
+# Download location for Calico manifests
+calico_manifest_directory: /opt/kubernetes/calico
+
+# Container runtime socket
+kubernetes_cri_socket: "unix:///run/containerd/containerd.sock"
+
+# Kubernetes API server port
+kubernetes_api_port: 6443
+
+# Control-plane group
+kubernetes_control_plane_group: kubernetes_control_plane
+
+# Worker group
+kubernetes_worker_group: kubernetes_workers
+
+# Worker join timeout
+kubernetes_join_timeout: 300
+
+# Kubernetes worker administrator
+kubernetes_worker_admin_user: ubuntu
+
+# Kubernetes node registration
+kubernetes_node_labels: {}
+
+# Example:
+#
+# kubernetes_node_labels:
+#   node-role: worker
+#   environment: production
+#   workload-type: general
+
+

@@ -1,0 +1,103 @@
+---
+# =========================================================
+# KUBERNETES WORKER NODE CONFIGURATION
+# =========================================================
+
+
+# ---------------------------------------------------------
+# TASK 1: Check if worker has already joined the cluster
+# ---------------------------------------------------------
+
+- name: Check whether worker is already registered
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: worker_kubelet_config
+
+
+# ---------------------------------------------------------
+# TASK 2: Generate kubeadm join command on control plane
+# ---------------------------------------------------------
+
+- name: Generate Kubernetes worker join command
+  ansible.builtin.command:
+    cmd: kubeadm token create --print-join-command
+  delegate_to: "{{ groups[kubernetes_control_plane_group][0] }}"
+  run_once: true
+  register: kubeadm_join_command
+  changed_when: true
+  no_log: true
+  when:
+    - not worker_kubelet_config.stat.exists
+
+
+# ---------------------------------------------------------
+# TASK 3: Join worker to Kubernetes cluster
+# ---------------------------------------------------------
+
+- name: Join worker node to Kubernetes cluster
+  ansible.builtin.command:
+    cmd: >
+      {{ kubeadm_join_command.stdout }}
+      --cri-socket {{ kubernetes_cri_socket }}
+  register: kubeadm_worker_join
+  when:
+    - not worker_kubelet_config.stat.exists
+  changed_when: true
+  no_log: true
+
+
+# ---------------------------------------------------------
+# TASK 4: Enable kubelet service
+# ---------------------------------------------------------
+
+- name: Enable and start kubelet
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: started
+
+
+# ---------------------------------------------------------
+# TASK 5: Verify kubelet configuration
+# ---------------------------------------------------------
+
+- name: Verify worker kubelet configuration exists
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: worker_kubelet_config_after_join
+
+- name: Validate worker kubelet configuration
+  ansible.builtin.assert:
+    that:
+      - worker_kubelet_config_after_join.stat.exists
+    fail_msg: >
+      Worker node has not generated kubelet configuration.
+      Check kubeadm join execution and kubelet logs.
+    success_msg: >
+      Worker kubelet configuration has been generated successfully.
+
+
+# ---------------------------------------------------------
+# TASK 6: Check kubelet service
+# ---------------------------------------------------------
+
+- name: Check kubelet service status
+  ansible.builtin.command:
+    cmd: systemctl is-active kubelet
+  register: worker_kubelet_status
+  retries: 10
+  delay: 10
+  until: worker_kubelet_status.stdout == "active"
+  changed_when: false
+
+
+# ---------------------------------------------------------
+# TASK 7: Display worker join completion
+# ---------------------------------------------------------
+
+- name: Display worker registration message
+  ansible.builtin.debug:
+    msg: >
+      Worker node {{ inventory_hostname }}
+      has successfully executed kubeadm join.
+      Verify final node readiness from the control plane.

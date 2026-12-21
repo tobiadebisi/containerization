@@ -1,0 +1,145 @@
+---
+# ---------------------------------------------------------
+# TASK 1: Install repository dependencies
+# ---------------------------------------------------------
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install Kubernetes repository dependencies
+  ansible.builtin.apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gpg
+    state: present
+
+
+# ---------------------------------------------------------
+# TASK 2: Create APT keyring directory
+# ---------------------------------------------------------
+
+- name: Create APT keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+
+# ---------------------------------------------------------
+# TASK 3: Download Kubernetes repository signing key
+# ---------------------------------------------------------
+
+- name: Download Kubernetes repository signing key
+  ansible.builtin.get_url:
+    url: "{{ kubernetes_apt_key_url }}"
+    dest: /tmp/kubernetes-release.key
+    owner: root
+    group: root
+    mode: "0644"
+
+# ---------------------------------------------------------
+# TASK 4: Convert repository signing key to GPG keyring
+# ---------------------------------------------------------
+
+- name: Convert Kubernetes signing key to GPG keyring
+  ansible.builtin.command:
+    cmd: >
+      gpg --dearmor
+      --yes
+      --output {{ kubernetes_apt_keyring }}
+      /tmp/kubernetes-release.key
+  args:
+    creates: "{{ kubernetes_apt_keyring }}"
+
+- name: Set Kubernetes keyring permissions
+  ansible.builtin.file:
+    path: "{{ kubernetes_apt_keyring }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+
+# ---------------------------------------------------------
+# TASK 5: Configure Kubernetes APT repository
+# ---------------------------------------------------------
+
+- name: Configure Kubernetes APT repository
+  ansible.builtin.copy:
+    dest: "{{ kubernetes_apt_repo_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      deb [signed-by={{ kubernetes_apt_keyring }}] {{ kubernetes_apt_repository }} /
+
+
+# ---------------------------------------------------------
+# TASK 6: Update APT cache
+# ---------------------------------------------------------
+
+- name: Refresh APT package index
+  ansible.builtin.apt:
+    update_cache: true
+
+
+# ---------------------------------------------------------
+# TASK 7: Verify Kubernetes package availability
+# ---------------------------------------------------------
+
+- name: Check kubeadm package availability
+  ansible.builtin.command:
+    cmd: "apt-cache madison kubeadm"
+  register: kubeadm_available_versions
+  changed_when: false
+
+- name: Display available kubeadm versions
+  ansible.builtin.debug:
+    var: kubeadm_available_versions.stdout_lines
+
+
+# ---------------------------------------------------------
+# TASK 8: Install Kubernetes packages
+# ---------------------------------------------------------
+
+- name: Install Kubernetes packages
+  ansible.builtin.apt:
+    name:
+      - "kubelet={{ kubernetes_package_version }}"
+      - "kubeadm={{ kubernetes_package_version }}"
+      - "kubectl={{ kubernetes_package_version }}"
+      - "cri-tools={{ kubernetes_package_version }}"
+    state: present
+    allow_downgrade: false
+  register: kubernetes_package_install
+
+
+# ---------------------------------------------------------
+# TASK 9: Hold Kubernetes package versions
+# ---------------------------------------------------------
+
+- name: Hold Kubernetes packages to prevent automatic upgrades
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop:
+    - kubelet
+    - kubeadm
+    - kubectl
+    - cri-tools
+
+
+# ---------------------------------------------------------
+# TASK 10: Enable kubelet
+# ---------------------------------------------------------
+
+- name: Enable kubelet service
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: started

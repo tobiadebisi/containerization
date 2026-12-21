@@ -1,0 +1,67 @@
+---
+# ---------------------------------------------------------
+# TASK 1: Configure kernel modules
+# ---------------------------------------------------------
+
+- name: Configure Kubernetes kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/kubernetes.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+
+# ---------------------------------------------------------
+# TASK 2: Load kernel modules
+# ---------------------------------------------------------
+
+- name: Load required Kubernetes kernel modules
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop: "{{ kubernetes_kernel_modules }}"
+
+
+# ---------------------------------------------------------
+# TASK 3: Configure kernel networking parameters
+# ---------------------------------------------------------
+
+- name: Configure Kubernetes sysctl parameters
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-kubernetes-cri.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
+      net.ipv4.ip_forward = 1
+  notify: Apply Kubernetes sysctl
+
+
+# ---------------------------------------------------------
+# TASK 4: Disable swap
+# ---------------------------------------------------------
+
+- name: Disable swap immediately
+  ansible.builtin.command:
+    cmd: swapoff -a
+  when: ansible_swaptotal_mb | int > 0
+  changed_when: true
+
+- name: Disable swap persistently in fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^(\s*[^#]\S*\s+\S+\s+swap\s+.*)$'
+    replace: '# \1'
+    backup: true
+  register: swap_fstab_result
+
+# ---------------------------------------------------------
+# TASK 5: Apply sysctl configuration
+# ---------------------------------------------------------
+
+- name: Apply Kubernetes kernel configuration
+  ansible.builtin.meta: flush_handlers

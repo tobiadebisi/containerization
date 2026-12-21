@@ -1,0 +1,5 @@
+---
+- name: Apply Kubernetes sysctl
+  ansible.builtin.command:
+    cmd: sysctl --system
+  changed_when: true

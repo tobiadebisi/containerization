@@ -1,0 +1,137 @@
+---
+# ---------------------------------------------------------
+# TASK 1: Create Calico manifest directory
+# ---------------------------------------------------------
+
+- name: Create Calico manifest directory
+  ansible.builtin.file:
+    path: "{{ calico_manifest_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+
+# ---------------------------------------------------------
+# TASK 2: Download Tigera operator manifest
+# ---------------------------------------------------------
+
+- name: Download Tigera operator manifest
+  ansible.builtin.get_url:
+    url: "{{ calico_operator_url }}"
+    dest: "{{ calico_manifest_directory }}/tigera-operator.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+
+# ---------------------------------------------------------
+# TASK 3: Download Calico custom resources
+# ---------------------------------------------------------
+
+- name: Download Calico custom resources manifest
+  ansible.builtin.get_url:
+    url: "{{ calico_custom_resources_url }}"
+    dest: "{{ calico_manifest_directory }}/custom-resources.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+
+# ---------------------------------------------------------
+# TASK 4: Configure Calico Pod CIDR
+# ---------------------------------------------------------
+
+- name: Configure Calico Pod CIDR
+  ansible.builtin.replace:
+    path: "{{ calico_manifest_directory }}/custom-resources.yaml"
+    regexp: 'cidr:\s*192\.168\.0\.0/16'
+    replace: "cidr: {{ kubernetes_pod_network_cidr }}"
+
+
+# ---------------------------------------------------------
+# TASK 5: Apply Tigera operator
+# ---------------------------------------------------------
+
+- name: Deploy Tigera operator
+  ansible.builtin.command:
+    cmd: >
+      kubectl apply
+      -f {{ calico_manifest_directory }}/tigera-operator.yaml
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: tigera_operator_apply
+  changed_when: >
+    'created' in tigera_operator_apply.stdout or
+    'configured' in tigera_operator_apply.stdout
+
+
+# ---------------------------------------------------------
+# TASK 6: Wait for Tigera operator deployment
+# ---------------------------------------------------------
+
+- name: Wait for Tigera operator to become available
+  ansible.builtin.command:
+    cmd: >
+      kubectl rollout status deployment/tigera-operator
+      -n tigera-operator
+      --timeout=300s
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: tigera_operator_status
+  retries: 3
+  delay: 10
+  until: tigera_operator_status.rc == 0
+  changed_when: false
+
+
+# ---------------------------------------------------------
+# TASK 7: Apply Calico custom resources
+# ---------------------------------------------------------
+
+- name: Deploy Calico networking configuration
+  ansible.builtin.command:
+    cmd: >
+      kubectl apply
+      -f {{ calico_manifest_directory }}/custom-resources.yaml
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: calico_apply_result
+  changed_when: >
+    'created' in calico_apply_result.stdout or
+    'configured' in calico_apply_result.stdout
+
+
+# ---------------------------------------------------------
+# TASK 8: Wait for Calico installation
+# ---------------------------------------------------------
+
+- name: Wait for Calico installation to complete
+  ansible.builtin.command:
+    cmd: kubectl get installation default
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: calico_installation_status
+  retries: 30
+  delay: 10
+  until: calico_installation_status.rc == 0
+  changed_when: false
+
+
+# ---------------------------------------------------------
+# TASK 9: Wait for Calico node components
+# ---------------------------------------------------------
+
+- name: Wait for Calico node DaemonSet rollout
+  ansible.builtin.command:
+    cmd: >
+      kubectl rollout status daemonset/calico-node
+      -n calico-system
+      --timeout=300s
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: calico_node_status
+  retries: 3
+  delay: 10
+  until: calico_node_status.rc == 0
+  changed_when: false

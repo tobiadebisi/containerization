@@ -1,0 +1,90 @@
+---
+# =========================================================
+# PLAY 1: KUBERNETES CONTROL PLANE
+# =========================================================
+- name: Install and Configure Kubernetes Control Plane
+  hosts: kubernetes_control_plane
+
+  become: true
+
+  gather_facts: true
+
+  pre_tasks:
+
+    - name: Validate supported operating system family
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+        fail_msg: >
+          This playbook supports Debian-based distributions,
+          including Ubuntu and Debian.
+        success_msg: "Operating system validation successful."
+
+    - name: Validate minimum CPU architecture
+      ansible.builtin.assert:
+        that:
+          - ansible_architecture == "x86_64" or
+            ansible_architecture == "aarch64"
+        fail_msg: "Unsupported CPU architecture."
+
+  roles:
+
+    # Step 1: Install and configure containerd
+    - containerd
+
+    # Step 2: Configure kernel modules and networking
+    - kubernetes_prerequisites
+
+    # Step 3: Configure Kubernetes repository and packages
+    - kubernetes_packages
+
+    # Step 4 and 5: Initialize Kubernetes 
+    - kubernetes_control_plane
+
+    # Step 6: Deploy Calico CNI
+    - calico
+
+
+# =========================================================
+# PLAY 2: KUBERNETES WORKER NODES
+# =========================================================
+
+- name: Install and Join Kubernetes Worker Nodes
+  hosts: kubernetes_workers
+
+  become: true
+
+  gather_facts: true
+
+  pre_tasks:
+
+    - name: Validate operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+        fail_msg: "Only Debian-based operating systems are supported."
+
+    - name: Verify control plane is reachable
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[groups[kubernetes_control_plane_group][0]].ansible_host | default(groups[kubernetes_control_plane_group][0]) }}"
+        port: "{{ kubernetes_api_port }}"
+        timeout: 30
+        state: started
+      delegate_to: "{{ inventory_hostname }}"
+
+  roles:
+
+    # Step 1: Install containerd
+    - containerd
+
+    # Step 2: Configure kernel parameters
+    - kubernetes_prerequisites
+
+    # Step 3: Install Kubernetes packages
+    - kubernetes_packages
+
+    # Step 4: Join Kubernetes cluster
+    - kubernetes_worker
+
+    # Step 5: Verify cluster deployment
+    - kubernetes_verification

@@ -1,0 +1,67 @@
+---
+# ---------------------------------------------------------
+# TASK 1: Check whether Kubernetes has already been initialized
+# ---------------------------------------------------------
+
+- name: Check Kubernetes admin configuration
+  ansible.builtin.stat:
+    path: /etc/kubernetes/admin.conf
+  register: kubernetes_admin_config
+
+
+# ---------------------------------------------------------
+# TASK 2: Initialize Kubernetes control plane
+# ---------------------------------------------------------
+
+- name: Initialize Kubernetes cluster using kubeadm
+  ansible.builtin.command:
+    cmd: >
+      kubeadm init
+      --pod-network-cidr={{ kubernetes_pod_network_cidr }}
+      --kubernetes-version={{ kubernetes_version }}
+  register: kubeadm_init_result
+  when: not kubernetes_admin_config.stat.exists
+  changed_when: true
+
+
+# ---------------------------------------------------------
+# TASK 3: Create Kubernetes administrator directory
+# ---------------------------------------------------------
+
+- name: Create Kubernetes administrator directory
+  ansible.builtin.file:
+    path: "{{ kubernetes_admin_home }}/.kube"
+    state: directory
+    owner: "{{ kubernetes_admin_user }}"
+    group: "{{ kubernetes_admin_group }}"
+    mode: "0700"
+
+
+# ---------------------------------------------------------
+# TASK 4: Copy Kubernetes administrator configuration
+# ---------------------------------------------------------
+
+- name: Copy Kubernetes administrator configuration
+  ansible.builtin.copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "{{ kubernetes_admin_home }}/.kube/config"
+    remote_src: true
+    owner: "{{ kubernetes_admin_user }}"
+    group: "{{ kubernetes_admin_group }}"
+    mode: "0600"
+
+
+# ---------------------------------------------------------
+# TASK 5: Wait for Kubernetes API server
+# ---------------------------------------------------------
+
+- name: Wait for Kubernetes API server
+  ansible.builtin.command:
+    cmd: kubectl get --raw=/readyz
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: kubernetes_api_ready
+  retries: 30
+  delay: 10
+  until: kubernetes_api_ready.rc == 0
+  changed_when: false
