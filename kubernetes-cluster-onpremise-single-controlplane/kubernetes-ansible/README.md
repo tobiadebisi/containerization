@@ -59,11 +59,13 @@ The specific Debian-family Linux distributions used is Ubuntu. The playbook impl
 
 These are planning values, not hard minimums. Size nodes based on
 workload count, Pod density, storage, observability and expected growth.
+``` text
 
   Node               Quantity   Suggested vCPU   Suggested RAM    Suggested disk
   --------------- ----------- ---------------- --------------- -----------------
   Control plane             1                4            8 GB        100 GB SSD
   Worker            1 or more             4--8        8--16 GB   100--150 GB SSD
+```
 
 For a production workload, use separate worker nodes and size the
 control plane and etcd storage for the expected API and object churn as best fix.
@@ -84,12 +86,14 @@ control plane and etcd storage for the expected API and object churn as best fix
 ### 3.3 Addressing plan
 
 Addresses from the nodes. You can replace the addresses below with a prefer address and choosen subnet mask.
+``` text
 
   Host              Role            Example address
   ----------------- --------------- -----------------
   `k8s-master-01`   Control plane   `10.10.10.10`
   `k8s-worker-01`   Worker          `10.10.10.11`
   `k8s-worker-02`   Worker          `10.10.10.12`
+```
 
 All nodes must be able to communicate with one another over the required
 Kubernetes and CNI ports.
@@ -99,7 +103,7 @@ Kubernetes and CNI ports.
 The exact CNI ports depend on the selected Calico routing and
 encapsulation mode. Apply firewall rules only for the features actually
 enabled.
-
+``` text
   -----------------------------------------------------------------------
   Source            Destination       Protocol/port     Purpose
   ----------------- ----------------- ----------------- -----------------
@@ -126,7 +130,7 @@ enabled.
   Nodes             NTP servers       UDP 123           Time
                                                         synchronization
   -----------------------------------------------------------------------
-
+```
 Also permit the traffic required by your selected Calico mode, Pod CIDR
 and Service CIDR. Do not expose the Kubernetes API or etcd to untrusted networks.
 
