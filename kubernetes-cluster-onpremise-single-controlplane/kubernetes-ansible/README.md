@@ -188,6 +188,8 @@ kubernetes-ansible/
 │   └── hosts.yml
 ├── group_vars/
 │   └── kubernetes.yml
+│   └── all/
+│       └── vault.yml (.gitignore)
 ├── site.yml
 └── roles/
     ├── containerd/
