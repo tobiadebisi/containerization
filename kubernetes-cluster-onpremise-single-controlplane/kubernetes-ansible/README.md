@@ -60,15 +60,14 @@ The specific Debian-family Linux distributions used is Ubuntu. The playbook impl
 These are planning values, not hard minimums. Size nodes based on
 workload count, Pod density, storage, observability and expected growth.
 ``` text
-
+  ------------------------------------------------------------------------------
   Node               Quantity   Suggested vCPU   Suggested RAM    Suggested disk
   --------------- ----------- ---------------- --------------- -----------------
   Control plane             1                4            8 GB        100 GB SSD
   Worker            1 or more             4--8        8--16 GB   100--150 GB SSD
 ```
 
-For a production workload, use separate worker nodes and size the
-control plane and etcd storage for the expected API and object churn as best fix.
+For a production workload, size the control plane and etcd storage for the expected API and object churn as best fix.
 
 ### 3.2 Operating system and access
 
@@ -86,6 +85,7 @@ control plane and etcd storage for the expected API and object churn as best fix
 ### 3.3 Addressing plan
 
 Addresses from the nodes. You can replace the addresses below with a prefer address and choosen subnet mask.
+
 ``` text
 
   Host              Role            Example address
@@ -131,36 +131,46 @@ enabled.
                                                         synchronization
   -----------------------------------------------------------------------
 ```
-Also permit the traffic required by your selected Calico mode, Pod CIDR
-and Service CIDR. Do not expose the Kubernetes API or etcd to untrusted networks.
+
+Additional requirements:
+
+-   Do not expose the Kubernetes API to untrusted networks.
+-   Permit Pod-to-Pod traffic according to the selected Calico
+    configuration.
+-   Permit access to approved container registries.
+-   Ensure all control planes can reach each other on etcd peer port
+    2380.
+-   Restrict etcd ports 2379 and 2380 to the control-plane nodes only.
+-   Do not expose etcd to worker nodes, load balancers or public
+    networks.
+-   Confirm that network firewalls do not block health checks or return
+    traffic.
 
 ## 4. Ansible controller requirements
 
 Run Ansible from a Linux, macOS or WSL administration system with
 network access to all target nodes.
 
-Install:
+The Ansible controller requires:
 
--   Ansible Core (use a maintained version compatible with the
-    collections in the repository).
+-   Ansible Core compatible with the project's modules and collections.
 -   Python 3.
--   SSH client.
--   `community.general` collection, for `community.general.modprobe`.
--   `ansible.posix` only if enabled callbacks or modules from that collection are used.
+-   SSH access to every load balancer and Kubernetes node.
+-   Sudo privileges on target nodes.
+-   `community.general` if the preparation role uses
+    `community.general.modprobe`.
+-   `ansible.posix` if the configured callback or roles use it.
 
-Install the collection used by the roles:
+Install the collection:
 
 ``` bash
 ansible-galaxy collection install community.general
-```
-
-Enables the `ansible.posix.profile_tasks` callback in `ansible.cfg`, install:
-
-``` bash
 ansible-galaxy collection install ansible.posix
 ```
 
-Check the controller:
+Enables the `ansible.posix.profile_tasks` callback in `ansible.cfg`.
+
+Check version:
 
 ``` bash
 ansible --version
@@ -221,8 +231,8 @@ become_method = sudo
 become_ask_pass = False
 ```
 
-For production, consider enabling SSH host-key checking and managing
-known hosts rather than disabling host-key verification.
+For production, enable SSH host-key checking and managing
+known hosts securely rather than disabling host-key verification.
 
 ### 6.2 Inventory: `inventory/hosts.yml`
 
@@ -296,8 +306,10 @@ calico_manifest_directory: /opt/kubernetes/calico
 
 ```
 
-Verify and confirm the selected Calico release's Kubernetes compatibility before deployment.
 The Pod CIDR in Calico's IP pool must match `kubernetes_pod_network_cidr`.
+
+Replace version placeholders with chosen and confirmed versions. The Kubernetes APT
+package revision must be checked.
 
 ``` bash
 sudo apt-get update
@@ -307,8 +319,7 @@ apt-cache madison kubectl
 apt-cache madison cri-tools
 ```
 
-The `cri-tools` package revision may not match or have the same Kubernetes component
-package revision. If so, define and pin it independently.
+The `cri-tools` package revision may not match or have the same Kubernetes component package revision. If so, define and pin it independently.
 
 ## 7. Pre-deployment checks
 
@@ -328,7 +339,7 @@ ansible-inventory --graph
 ansible-inventory --list
 ```
 
-### 7.3 Confirm OS and IP configuration
+### 7.3 Verify OS, IP addresses, NTP and routing
 
 On each target:
 
@@ -339,8 +350,8 @@ ip route
 timedatectl
 ```
 
-Confirm that the chosen node IP is assigned to the correct interface and
-is reachable from every other node.
+Confirm that each `kubernetes_node_ip` is assigned to the correct
+interface.
 
 ### 7.4 Confirm required ports
 
@@ -353,11 +364,36 @@ nc -vz 10.10.10.10 6443
 If `nc` is not installed, install the appropriate netcat package or use
 another TCP connectivity test.
 
+### 7.5 Ansible Vault
+
+Create a Vault file:
+
+``` bash
+ansible-vault create group_vars/all/vault.yml
+```
+
+Add the Keepalived secret:
+
+``` yaml
+---
+vault_keepalived_auth_pass: "ChangeMe"
+```
+
+Replace the example with a unique secret that meets Keepalived's
+authentication constraints. Keepalived's simple `PASS` authentication
+uses only the first eight characters; it is not a substitute for network
+security.
+
+Do not store bootstrap tokens, certificate keys, kubeconfigs or private
+keys in inventory or source control. The playbook should generate
+temporary join credentials at deployment time and suppress them from
+logs.
+
 ## 8. Run the Ansible deployment
 
-Run commands from the repository root.
+Run all commands from the repository root.
 
-### Step 1: Check syntax
+### Step 1: Validate syntax
 
 ``` bash
 ansible-playbook site.yml --syntax-check
@@ -374,7 +410,7 @@ ansible-playbook site.yml --list-hosts
 ### Step 3: Run a preliminary check
 
 ``` bash
-ansible-playbook site.yml --check --diff
+ansible-playbook site.yml --check --diff --ask-vault-pass
 ```
 
 Note: Check mode cannot fully simulate kubeadm initialization, token
@@ -384,19 +420,19 @@ configuration review, not proof that deployment will succeed.
 ### Step 4: Deploy the control plane and workers
 
 ``` bash
-ansible-playbook site.yml -K
+ansible-playbook site.yml --ask-vault-pass -K
 ```
 
 For SSH authentication password add small `-k` flag:
 
 ``` bash
-ansible-playbook site.yml -k -K
+ansible-playbook site.yml -k --ask-vault-pass -K
 ```
 
 
-## 9. What the playbook should do
+## 9. Deployment sequence and what the playbook should do
 
-The expected order is:
+The expected sequence is:
 
 1.  Validate the target operating system and connectivity.
 2.  Install containerd.
@@ -549,7 +585,7 @@ selected encapsulation ports are allowed.
     https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
 -   Kubernetes cluster creation with kubeadm:
     https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/
--   Kubernetes release information: https://kubernetes.io/releases/
+-   Kubernetes release: https://kubernetes.io/releases/
 -   containerd documentation: https://containerd.io/docs/
 -   Calico Kubernetes installation:
     https://docs.tigera.io/calico/latest/getting-started/kubernetes/
