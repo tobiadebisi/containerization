@@ -1,0 +1,62 @@
+---
+# =========================================================
+# PREPARE CONTROL-PLANE NODES
+# =========================================================
+
+- name: Install containerd
+  ansible.builtin.include_role:
+    name: containerd
+
+
+- name: Configure Kubernetes kernel prerequisites
+  ansible.builtin.include_role:
+    name: kubernetes_prerequisites
+
+
+- name: Install Kubernetes packages
+  ansible.builtin.include_role:
+    name: kubernetes_packages
+
+
+# =========================================================
+# CONFIGURE NODE IP ADDRESS
+# =========================================================
+
+- name: Configure kubelet node IP
+  ansible.builtin.copy:
+    dest: /etc/default/kubelet
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      KUBELET_EXTRA_ARGS=--node-ip={{ kubernetes_node_ip }}
+  notify: Restart kubelet
+
+
+- name: Apply kubelet configuration
+  ansible.builtin.meta: flush_handlers
+
+
+# =========================================================
+# VERIFY CONTAINER RUNTIME
+# =========================================================
+
+- name: Check containerd service
+  ansible.builtin.systemd_service:
+    name: containerd
+    state: started
+    enabled: true
+
+
+- name: Verify containerd CRI socket
+  ansible.builtin.stat:
+    path: /run/containerd/containerd.sock
+  register: containerd_socket
+
+
+- name: Validate containerd socket
+  ansible.builtin.assert:
+    that:
+      - containerd_socket.stat.exists
+      - containerd_socket.stat.issock
+    fail_msg: "Containerd CRI socket is unavailable."

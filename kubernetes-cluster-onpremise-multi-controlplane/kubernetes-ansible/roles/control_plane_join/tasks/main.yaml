@@ -1,0 +1,94 @@
+---
+# =========================================================
+# JOIN ADDITIONAL CONTROL-PLANE NODES
+# =========================================================
+
+
+# ---------------------------------------------------------
+# TASK 1: Check existing control-plane registration
+# ---------------------------------------------------------
+
+- name: Check whether node has joined as control plane
+  ansible.builtin.stat:
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+  register: control_plane_join_status
+
+
+# ---------------------------------------------------------
+# TASK 2: Refresh uploaded control-plane certificates
+# ---------------------------------------------------------
+
+- name: Refresh uploaded Kubernetes certificates
+  ansible.builtin.command:
+    cmd: >
+      kubeadm init phase upload-certs
+      --upload-certs
+      --certificate-key {{ hostvars[groups[kubernetes_control_plane_group][0]].kubernetes_certificate_key }}
+  delegate_to: "{{ groups[kubernetes_control_plane_group][0] }}"
+  no_log: true
+  changed_when: true
+  when: not control_plane_join_status.stat.exists
+
+
+# ---------------------------------------------------------
+# TASK 3: Generate worker-style join command
+# ---------------------------------------------------------
+
+- name: Generate Kubernetes join command
+  ansible.builtin.command:
+    cmd: kubeadm token create --print-join-command
+  delegate_to: "{{ groups[kubernetes_control_plane_group][0] }}"
+  register: kubeadm_join_command
+  no_log: true
+  changed_when: true
+  when: not control_plane_join_status.stat.exists
+
+
+# ---------------------------------------------------------
+# TASK 4: Join additional control-plane node
+# ---------------------------------------------------------
+
+- name: Join additional control-plane node
+  ansible.builtin.command:
+    cmd: >
+      {{ kubeadm_join_command.stdout }}
+      --control-plane
+      --certificate-key
+      {{ hostvars[groups[kubernetes_control_plane_group][0]].kubernetes_certificate_key }}
+      --cri-socket={{ kubernetes_cri_socket }}
+      --apiserver-advertise-address={{ kubernetes_node_ip }}
+  register: control_plane_join_result
+  no_log: true
+  changed_when: true
+  when: not control_plane_join_status.stat.exists
+
+
+# ---------------------------------------------------------
+# TASK 5: Verify API server manifest
+# ---------------------------------------------------------
+
+- name: Wait for local API server manifest
+  ansible.builtin.wait_for:
+    path: /etc/kubernetes/manifests/kube-apiserver.yaml
+    timeout: 300
+
+
+# ---------------------------------------------------------
+# TASK 6: Verify etcd static pod manifest
+# ---------------------------------------------------------
+
+- name: Wait for local etcd manifest
+  ansible.builtin.wait_for:
+    path: /etc/kubernetes/manifests/etcd.yaml
+    timeout: 300
+
+
+# ---------------------------------------------------------
+# TASK 7: Verify kubelet service
+# ---------------------------------------------------------
+
+- name: Ensure kubelet is running
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: started

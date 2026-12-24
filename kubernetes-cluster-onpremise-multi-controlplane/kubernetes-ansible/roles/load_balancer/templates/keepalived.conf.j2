@@ -1,0 +1,79 @@
+global_defs {
+
+    router_id {{ inventory_hostname | upper }}
+
+    enable_script_security
+
+}
+
+
+# =========================================================
+# HAProxy HEALTH CHECK
+# =========================================================
+
+vrrp_script check_haproxy {
+
+    script "/usr/bin/pgrep haproxy"
+
+    interval 2
+
+    weight -20
+
+    fall 2
+
+    rise 2
+
+    user root
+
+}
+
+
+# =========================================================
+# VIRTUAL ROUTER CONFIGURATION
+# =========================================================
+
+vrrp_instance KUBERNETES_VIP {
+
+    state {{ keepalived_state }}
+
+    interface {{ keepalived_interface }}
+
+    virtual_router_id {{ keepalived_vrid }}
+
+    priority {{ keepalived_priority }}
+
+    advert_int {{ keepalived_advert_interval }}
+
+    authentication {
+
+        auth_type PASS
+
+        auth_pass {{ keepalived_auth_pass }}
+
+    }
+
+    unicast_src_ip {{ keepalived_unicast_src_ip }}
+
+    unicast_peer {
+
+{% for peer in keepalived_unicast_peers %}
+
+        {{ peer }}
+
+{% endfor %}
+
+    }
+
+    virtual_ipaddress {
+
+        {{ kubernetes_control_plane_vip }}/24
+
+    }
+
+    track_script {
+
+        check_haproxy
+
+    }
+
+}

@@ -1,0 +1,70 @@
+---
+# =========================================================
+# JOIN WORKER NODES
+# =========================================================
+
+
+# ---------------------------------------------------------
+# TASK 1: Check whether worker has already joined
+# ---------------------------------------------------------
+
+- name: Check worker kubelet configuration
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: worker_join_status
+
+
+# ---------------------------------------------------------
+# TASK 2: Generate worker join command
+# ---------------------------------------------------------
+
+- name: Generate Kubernetes worker join command
+  ansible.builtin.command:
+    cmd: kubeadm token create --print-join-command
+  delegate_to: "{{ groups[kubernetes_control_plane_group][0] }}"
+  run_once: true
+  register: kubeadm_worker_join_command
+  changed_when: true
+  no_log: true
+
+
+# ---------------------------------------------------------
+# TASK 3: Join Kubernetes cluster
+# ---------------------------------------------------------
+
+- name: Join Kubernetes worker node
+  ansible.builtin.command:
+    cmd: >
+      {{ kubeadm_worker_join_command.stdout }}
+      --cri-socket={{ kubernetes_cri_socket }}
+      --node-name={{ inventory_hostname }}
+  register: worker_join_result
+  when: not worker_join_status.stat.exists
+  changed_when: true
+  no_log: true
+
+
+# ---------------------------------------------------------
+# TASK 4: Enable kubelet
+# ---------------------------------------------------------
+
+- name: Enable and start kubelet
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: started
+
+
+# ---------------------------------------------------------
+# TASK 5: Verify worker registration
+# ---------------------------------------------------------
+
+- name: Wait for worker kubelet configuration
+  ansible.builtin.wait_for:
+    path: /etc/kubernetes/kubelet.conf
+    timeout: 300
+
+
+- name: Display worker registration result
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} has joined the Kubernetes cluster."

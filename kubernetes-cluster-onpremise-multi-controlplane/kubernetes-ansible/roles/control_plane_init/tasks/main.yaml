@@ -1,0 +1,107 @@
+---
+# =========================================================
+# INITIALIZE FIRST CONTROL-PLANE NODE
+# =========================================================
+
+
+# ---------------------------------------------------------
+# TASK 1: Check existing cluster configuration
+# ---------------------------------------------------------
+
+- name: Check whether control plane is initialized
+  ansible.builtin.stat:
+    path: /etc/kubernetes/admin.conf
+  register: kubernetes_admin_config
+
+
+# ---------------------------------------------------------
+# TASK 2: Generate certificate encryption key
+# ---------------------------------------------------------
+
+- name: Generate Kubernetes certificate encryption key
+  ansible.builtin.command:
+    cmd: kubeadm certs certificate-key
+  register: kubeadm_certificate_key
+  changed_when: true
+  no_log: true
+
+
+# ---------------------------------------------------------
+# TASK 3: Initialize Kubernetes HA cluster
+# ---------------------------------------------------------
+
+- name: Initialize Kubernetes HA control plane
+  ansible.builtin.command:
+    cmd: >
+      kubeadm init
+      --apiserver-advertise-address={{ kubernetes_node_ip }}
+      --apiserver-cert-extra-sans={{ kubernetes_control_plane_endpoint }},{{ kubernetes_control_plane_vip }}
+      --control-plane-endpoint={{ kubernetes_control_plane_endpoint }}:{{ kubernetes_api_port }}
+      --pod-network-cidr={{ kubernetes_pod_network_cidr }}
+      --service-cidr={{ kubernetes_service_network_cidr }}
+      --kubernetes-version={{ kubernetes_version }}
+      --cri-socket={{ kubernetes_cri_socket }}
+      --upload-certs
+      --certificate-key={{ kubeadm_certificate_key.stdout | trim }}
+  register: kubeadm_init_result
+  when: not kubernetes_admin_config.stat.exists
+  changed_when: true
+  no_log: true
+
+
+# ---------------------------------------------------------
+# TASK 4: Configure Kubernetes administrator
+# ---------------------------------------------------------
+
+- name: Create administrator kubeconfig directory
+  ansible.builtin.file:
+    path: "{{ kubernetes_admin_home }}/.kube"
+    state: directory
+    owner: "{{ kubernetes_admin_user }}"
+    group: "{{ kubernetes_admin_group }}"
+    mode: "0700"
+
+
+- name: Copy Kubernetes administrator configuration
+  ansible.builtin.copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "{{ kubernetes_admin_home }}/.kube/config"
+    remote_src: true
+    owner: "{{ kubernetes_admin_user }}"
+    group: "{{ kubernetes_admin_group }}"
+    mode: "0600"
+
+
+# ---------------------------------------------------------
+# TASK 5: Verify API server through HA endpoint
+# ---------------------------------------------------------
+
+- name: Wait for Kubernetes API endpoint
+  ansible.builtin.wait_for:
+    host: "{{ kubernetes_control_plane_endpoint }}"
+    port: "{{ kubernetes_api_port }}"
+    timeout: 300
+    state: started
+
+
+- name: Wait for Kubernetes API readiness
+  ansible.builtin.command:
+    cmd: kubectl get --raw=/readyz
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: kubernetes_api_status
+  retries: 30
+  delay: 10
+  until: kubernetes_api_status.rc == 0
+  changed_when: false
+
+
+# ---------------------------------------------------------
+# TASK 6: Store certificate key for additional CP nodes
+# ---------------------------------------------------------
+
+- name: Store certificate key as a host fact
+  ansible.builtin.set_fact:
+    kubernetes_certificate_key: "{{ kubeadm_certificate_key.stdout | trim }}"
+    cacheable: false
+  no_log: true

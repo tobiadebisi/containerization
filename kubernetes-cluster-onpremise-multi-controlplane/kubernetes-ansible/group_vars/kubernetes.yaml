@@ -1,0 +1,137 @@
+---
+# =========================================================
+# KUBERNETES VERSION
+# =========================================================
+
+kubernetes_version: "v1.37.4"
+kubernetes_minor_version: "v1.37"
+
+# Confirm the exact package revision using apt-cache madison.
+kubernetes_package_version: "1.37.4-1.1"
+
+kubernetes_apt_repository: >-
+  https://pkgs.k8s.io/core:/stable:/v1.37/deb/
+
+kubernetes_apt_key_url: >-
+  https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key
+
+kubernetes_apt_keyring: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+kubernetes_apt_repo_file: /etc/apt/sources.list.d/kubernetes.list
+
+
+# =========================================================
+# CONTAINER RUNTIME
+# =========================================================
+
+containerd_package: containerd
+
+containerd_config_file: /etc/containerd/config.toml
+
+kubernetes_cri_socket: unix:///run/containerd/containerd.sock
+
+
+# =========================================================
+# KUBERNETES HA CONFIGURATION
+# =========================================================
+
+# DNS name used by all Kubernetes clients
+kubernetes_control_plane_endpoint: k8s-api.example.internal
+
+# Virtual IP managed by Keepalived
+kubernetes_control_plane_vip: 10.10.10.100
+
+# API server port
+kubernetes_api_port: 6443
+
+# Control-plane group
+kubernetes_control_plane_group: kubernetes_control_plane
+
+# Worker group
+kubernetes_worker_group: kubernetes_workers
+
+# Load balancer group
+kubernetes_load_balancer_group: kubernetes_load_balancers
+
+# Require exactly three control-plane nodes for this design
+kubernetes_expected_control_planes: 3
+
+# Pod network
+kubernetes_pod_network_cidr: 192.168.0.0/16
+
+# Service network
+kubernetes_service_network_cidr: 10.96.0.0/12
+
+
+# =========================================================
+# KEEPALIVED CONFIGURATION
+# =========================================================
+
+keepalived_interface: ens192
+
+keepalived_vrid: 51
+
+keepalived_auth_pass: "{{ vault_keepalived_auth_pass }}"
+
+keepalived_priority_active: 150
+
+keepalived_priority_standby: 100
+
+keepalived_advert_interval: 1
+
+# Unicast VRRP peers
+keepalived_unicast_peers:
+  - 10.10.10.11
+  - 10.10.10.12
+
+
+# =========================================================
+# HAPROXY CONFIGURATION
+# =========================================================
+
+haproxy_frontend_port: 6443
+
+haproxy_backend_port: 6443
+
+haproxy_health_check_interval: 3s
+
+haproxy_fall_count: 3
+
+haproxy_rise_count: 2
+
+
+# =========================================================
+# CALICO CONFIGURATION
+# =========================================================
+
+calico_version: "v3.31.0"
+
+calico_operator_url: >-
+  https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/tigera-operator.yaml
+
+calico_custom_resources_url: >-
+  https://raw.githubusercontent.com/projectcalico/calico/v3.31.0/manifests/custom-resources.yaml
+
+calico_manifest_directory: /opt/kubernetes/calico
+
+
+# =========================================================
+# KUBERNETES ADMINISTRATOR
+# =========================================================
+
+kubernetes_admin_user: ubuntu
+
+kubernetes_admin_group: ubuntu
+
+kubernetes_admin_home: /home/ubuntu
+
+
+# =========================================================
+# WORKER CONFIGURATION
+# =========================================================
+
+kubernetes_join_timeout: 300
+
+kubernetes_test_image: nginx:latest
+
+kubernetes_test_deployment: nginx

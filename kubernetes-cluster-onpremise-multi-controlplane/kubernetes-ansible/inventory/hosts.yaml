@@ -1,0 +1,83 @@
+---
+all:
+
+  children:
+
+    # =====================================================
+    # LOAD BALANCER NODES
+    # =====================================================
+
+    kubernetes_load_balancers:
+
+      hosts:
+
+        k8s-lb-01:
+          ansible_host: 10.10.10.11
+          ansible_user: ubuntu
+          keepalived_state: MASTER
+          keepalived_priority: 150
+          keepalived_unicast_src_ip: 10.10.10.11
+          keepalived_unicast_peers:
+            - 10.10.10.12
+
+        k8s-lb-02:
+          ansible_host: 10.10.10.12
+          ansible_user: ubuntu
+          keepalived_state: BACKUP
+          keepalived_priority: 100
+          keepalived_unicast_src_ip: 10.10.10.12
+          keepalived_unicast_peers:
+            - 10.10.10.11
+
+
+    # =====================================================
+    # KUBERNETES CONTROL PLANE
+    # =====================================================
+
+    kubernetes_control_plane:
+
+      hosts:
+
+        k8s-master-01:
+          ansible_host: 10.10.10.21
+          ansible_user: ubuntu
+          kubernetes_node_ip: 10.10.10.21
+
+        k8s-master-02:
+          ansible_host: 10.10.10.22
+          ansible_user: ubuntu
+          kubernetes_node_ip: 10.10.10.22
+
+        k8s-master-03:
+          ansible_host: 10.10.10.23
+          ansible_user: ubuntu
+          kubernetes_node_ip: 10.10.10.23
+
+
+    # =====================================================
+    # KUBERNETES WORKER NODES
+    # =====================================================
+
+    kubernetes_workers:
+
+      hosts:
+
+        k8s-worker-01:
+          ansible_host: 10.10.10.31
+          ansible_user: ubuntu
+          kubernetes_node_ip: 10.10.10.31
+
+        k8s-worker-02:
+          ansible_host: 10.10.10.32
+          ansible_user: ubuntu
+          kubernetes_node_ip: 10.10.10.32
+
+        k8s-worker-03:
+          ansible_host: 10.10.10.33
+          ansible_user: ubuntu
+          kubernetes_node_ip: 10.10.10.33
+
+
+  vars:
+
+    ansible_python_interpreter: /usr/bin/python3

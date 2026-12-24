@@ -1,0 +1,235 @@
+---
+# =========================================================
+# PLAY 1: CONFIGURE HIGHLY AVAILABLE LOAD BALANCERS
+# =========================================================
+
+- name: Configure Kubernetes HA Load Balancers
+  hosts: kubernetes_load_balancers
+
+  become: true
+
+  gather_facts: true
+
+  roles:
+    - load_balancer
+
+
+# =========================================================
+# PLAY 2: PREPARE ALL KUBERNETES NODES
+# =========================================================
+
+- name: Prepare Kubernetes Nodes
+  hosts: kubernetes_control_plane:kubernetes_workers
+
+  become: true
+
+  gather_facts: true
+
+  pre_tasks:
+
+    - name: Validate operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+        fail_msg: "Only Debian-based operating systems are supported."
+
+    - name: Validate node IP configuration
+      ansible.builtin.assert:
+        that:
+          - kubernetes_node_ip is defined
+          - kubernetes_node_ip | length > 0
+        fail_msg: "Every Kubernetes node must have a configured node IP."
+
+  roles:
+    - kubernetes_node_prepare
+
+
+# =========================================================
+# PLAY 3: INITIALIZE FIRST CONTROL-PLANE NODE
+# =========================================================
+
+- name: Initialize First Kubernetes Control Plane
+  hosts: kubernetes_control_plane
+
+  become: true
+
+  gather_facts: false
+
+  tasks:
+
+    - name: Initialize primary control plane
+      ansible.builtin.include_role:
+        name: control_plane_init
+      run_once: true
+
+
+# =========================================================
+# PLAY 4: INSTALL CALICO CNI
+# =========================================================
+
+- name: Install Kubernetes Networking
+  hosts: kubernetes_control_plane
+
+  become: true
+
+  gather_facts: false
+
+  tasks:
+
+    - name: Install Calico CNI
+      ansible.builtin.include_role:
+        name: calico
+      run_once: true
+
+
+# =========================================================
+# PLAY 5: JOIN ADDITIONAL CONTROL-PLANE NODES
+# =========================================================
+
+- name: Join Additional Control Plane Nodes
+  hosts: kubernetes_control_plane
+
+  become: true
+
+  gather_facts: false
+
+  serial: 1
+
+  tasks:
+
+    - name: Join additional control-plane nodes
+      ansible.builtin.include_role:
+        name: control_plane_join
+      when: >
+        inventory_hostname != groups[kubernetes_control_plane_group][0]
+
+
+# =========================================================
+# PLAY 6: JOIN WORKER NODES
+# =========================================================
+
+- name: Join Kubernetes Worker Nodes
+  hosts: kubernetes_workers
+
+  become: true
+
+  gather_facts: false
+
+  roles:
+    - worker_join
+
+
+# =========================================================
+# PLAY 7: VERIFY COMPLETE CLUSTER
+# =========================================================
+
+- name: Verify Kubernetes HA Cluster
+  hosts: kubernetes_control_plane
+
+  become: true
+
+  gather_facts: false
+
+  run_once: true
+
+  tasks:
+
+    # -----------------------------------------------------
+    # Wait for all nodes to become Ready
+    # -----------------------------------------------------
+
+    - name: Wait for all Kubernetes nodes
+      ansible.builtin.command:
+        cmd: >
+          kubectl wait
+          --for=condition=Ready
+          nodes
+          --all
+          --timeout=600s
+      environment:
+        KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+      register: node_readiness
+      retries: 3
+      delay: 10
+      until: node_readiness.rc == 0
+      changed_when: false
+
+
+    # -----------------------------------------------------
+    # Verify control-plane components
+    # -----------------------------------------------------
+
+    - name: Retrieve control-plane pods
+      ansible.builtin.command:
+        cmd: kubectl get pods -n kube-system -o wide
+      environment:
+        KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+      register: control_plane_pods
+      changed_when: false
+
+
+    # -----------------------------------------------------
+    # Verify etcd pods
+    # -----------------------------------------------------
+
+    - name: Retrieve etcd pods
+      ansible.builtin.command:
+        cmd: >
+          kubectl get pods
+          -n kube-system
+          -l component=etcd
+          -o wide
+      environment:
+        KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+      register: etcd_pods
+      changed_when: false
+
+
+    # -----------------------------------------------------
+    # Verify Kubernetes nodes
+    # -----------------------------------------------------
+
+    - name: Retrieve Kubernetes nodes
+      ansible.builtin.command:
+        cmd: kubectl get nodes -o wide
+      environment:
+        KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+      register: cluster_nodes
+      changed_when: false
+
+
+    # -----------------------------------------------------
+    # Verify Calico
+    # -----------------------------------------------------
+
+    - name: Retrieve Calico pods
+      ansible.builtin.command:
+        cmd: kubectl get pods -n calico-system -o wide
+      environment:
+        KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+      register: calico_pods
+      changed_when: false
+
+
+    # -----------------------------------------------------
+    # Display final deployment information
+    # -----------------------------------------------------
+
+    - name: Display Kubernetes nodes
+      ansible.builtin.debug:
+        var: cluster_nodes.stdout_lines
+
+
+    - name: Display etcd members
+      ansible.builtin.debug:
+        var: etcd_pods.stdout_lines
+
+
+    - name: Display Calico status
+      ansible.builtin.debug:
+        var: calico_pods.stdout_lines
+
+
+    - name: Display control-plane components
+      ansible.builtin.debug:
+        var: control_plane_pods.stdout_lines

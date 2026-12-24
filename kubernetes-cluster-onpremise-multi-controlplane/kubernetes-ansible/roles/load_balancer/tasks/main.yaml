@@ -1,0 +1,69 @@
+---
+# =========================================================
+# INSTALL LOAD BALANCER PACKAGES
+# =========================================================
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+
+- name: Install HAProxy and Keepalived
+  ansible.builtin.apt:
+    name:
+      - haproxy
+      - keepalived
+    state: present
+
+
+# =========================================================
+# CONFIGURE HAProxy
+# =========================================================
+
+- name: Configure HAProxy
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "haproxy -c -f %s"
+  notify: Restart HAProxy
+
+
+# =========================================================
+# CONFIGURE KEEPALIVED
+# =========================================================
+
+- name: Configure Keepalived
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart Keepalived
+
+
+# =========================================================
+# ENABLE SERVICES
+# =========================================================
+
+- name: Enable and start HAProxy
+  ansible.builtin.systemd_service:
+    name: haproxy
+    enabled: true
+    state: started
+
+
+- name: Enable and start Keepalived
+  ansible.builtin.systemd_service:
+    name: keepalived
+    enabled: true
+    state: started
+
+
+# Apply configuration changes immediately
+- name: Apply load balancer configuration changes
+  ansible.builtin.meta: flush_handlers
