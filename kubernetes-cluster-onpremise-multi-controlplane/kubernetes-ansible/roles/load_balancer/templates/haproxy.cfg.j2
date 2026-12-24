@@ -61,14 +61,10 @@ backend kubernetes_api_backend
 
     option tcp-check
 
-    default-server inter {{ haproxy_health_check_interval }}
-                   fall {{ haproxy_fall_count }}
-                   rise {{ haproxy_rise_count }}
+    default-server inter {{ haproxy_health_check_interval }} fall {{ haproxy_fall_count }} rise {{ haproxy_rise_count }}
 
 {% for node in groups[kubernetes_control_plane_group] %}
 
-    server {{ node }}
-    {{ hostvars[node].kubernetes_node_ip }}:{{ haproxy_backend_port }}
-    check
+    server {{ node }} {{ hostvars[node].kubernetes_node_ip }}:{{ haproxy_backend_port }} check
 
 {% endfor %}
