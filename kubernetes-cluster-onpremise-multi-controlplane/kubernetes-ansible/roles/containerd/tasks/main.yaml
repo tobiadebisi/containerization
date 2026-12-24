@@ -1,0 +1,95 @@
+---
+# ---------------------------------------------------------
+# TASK 1: Install containerd
+# ---------------------------------------------------------
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install containerd
+  ansible.builtin.apt:
+    name: "{{ containerd_package }}"
+    state: present
+
+
+# ---------------------------------------------------------
+# TASK 2: Configure required kernel modules
+# ---------------------------------------------------------
+
+- name: Configure kernel modules required by containerd
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/containerd.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+
+- name: Load overlay kernel module
+  community.general.modprobe:
+    name: overlay
+    state: present
+
+- name: Load br_netfilter kernel module
+  community.general.modprobe:
+    name: br_netfilter
+    state: present
+
+
+# ---------------------------------------------------------
+# TASK 3: Configure containerd directory
+# ---------------------------------------------------------
+
+- name: Create containerd configuration directory
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+
+# ---------------------------------------------------------
+# TASK 4: Generate default containerd configuration
+# ---------------------------------------------------------
+
+- name: Check whether containerd configuration exists
+  ansible.builtin.stat:
+    path: "{{ containerd_config_file }}"
+  register: containerd_config_status
+
+- name: Generate default containerd configuration
+  ansible.builtin.shell:
+    cmd: "containerd config default > {{ containerd_config_file }}"
+  when: not containerd_config_status.stat.exists
+  changed_when: true
+
+
+# ---------------------------------------------------------
+# TASK 5: Enable systemd cgroup driver
+# ---------------------------------------------------------
+
+- name: Configure containerd to use systemd cgroup driver
+  ansible.builtin.lineinfile:
+    path: "{{ containerd_config_file }}"
+    regexp: '^\s*SystemdCgroup\s*='
+    line: "            SystemdCgroup = true"
+    backup: true
+  notify: Restart containerd
+
+
+# ---------------------------------------------------------
+# TASK 6: Enable and start containerd
+# ---------------------------------------------------------
+
+- name: Enable containerd service
+  ansible.builtin.systemd_service:
+    name: containerd
+    enabled: true
+    state: started
+
+- name: Apply containerd configuration changes immediately
+  ansible.builtin.meta: flush_handlers

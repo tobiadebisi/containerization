@@ -1,0 +1,71 @@
+---
+# ---------------------------------------------------------
+# TASK 1: Retrieve Kubernetes nodes
+# ---------------------------------------------------------
+
+- name: Retrieve Kubernetes nodes
+  ansible.builtin.command:
+    cmd: kubectl get nodes -o wide
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: kubernetes_nodes
+  changed_when: false
+
+- name: Display Kubernetes nodes
+  ansible.builtin.debug:
+    var: kubernetes_nodes.stdout_lines
+
+
+# ---------------------------------------------------------
+# TASK 2: Wait for Kubernetes node readiness
+# ---------------------------------------------------------
+
+- name: Wait for Kubernetes node to become Ready
+  ansible.builtin.command:
+    cmd: >
+      kubectl wait
+      --for=condition=Ready
+      nodes
+      --all
+      --timeout=300s
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: kubernetes_node_ready
+  retries: 3
+  delay: 10
+  until: kubernetes_node_ready.rc == 0
+  changed_when: false
+
+
+# ---------------------------------------------------------
+# TASK 3: Retrieve Kubernetes system pods
+# ---------------------------------------------------------
+
+- name: Retrieve Kubernetes system pods
+  ansible.builtin.command:
+    cmd: kubectl get pods -A -o wide
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: kubernetes_system_pods
+  changed_when: false
+
+- name: Display Kubernetes system pods
+  ansible.builtin.debug:
+    var: kubernetes_system_pods.stdout_lines
+
+
+# ---------------------------------------------------------
+# TASK 7: Display cluster information
+# ---------------------------------------------------------
+
+- name: Retrieve Kubernetes cluster information
+  ansible.builtin.command:
+    cmd: kubectl cluster-info
+  environment:
+    KUBECONFIG: "{{ kubernetes_admin_home }}/.kube/config"
+  register: kubernetes_cluster_info
+  changed_when: false
+
+- name: Display Kubernetes cluster information
+  ansible.builtin.debug:
+    var: kubernetes_cluster_info.stdout_lines

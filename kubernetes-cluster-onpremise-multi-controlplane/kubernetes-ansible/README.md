@@ -274,7 +274,12 @@ kubernetes-ansible/
     ├── calico/
     │   └── tasks/main.yml
     └── kubernetes_verification/
-        └── tasks/main.yml
+    │   └── tasks/main.yml
+    └── etcd_backup/
+        ├── tasks/
+        │   └── main.yml
+        └── templates/
+            └── etcd-backup.sh.j2
 ```
 
 The actual files and role names in the repository must match the
